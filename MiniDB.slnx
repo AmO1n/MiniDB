@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="MiniDB.vcxproj" Id="22dfc35c-4ae5-4383-a0ae-adad288a4bed" />
+</Solution>
