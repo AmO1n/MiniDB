@@ -9,7 +9,7 @@ using namespace std;
 
 
 
-class Table: Index
+class Table
 {
 private:
     string filename;
@@ -45,19 +45,12 @@ public:
        const vector<string>& ops
    );
    void alter(string rq);
+   string getFile();
+   string getSc();
 };
 string trim(const string& s);
 
 
-class Index  {
-private:
-    Table* table;
-    string columnName;
-    map<string, int> lookup;
-public:
-    Index(Table* t, string column);
-    void build();
-};
 
 
 
