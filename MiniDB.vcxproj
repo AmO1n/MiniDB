@@ -148,6 +148,7 @@
     <ClInclude Include="Column.h" />
     <ClInclude Include="Data.h" />
     <ClInclude Include="Index.h" />
+    <ClInclude Include="Result.h" />
     <ClInclude Include="Table.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

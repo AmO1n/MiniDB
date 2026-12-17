@@ -1,55 +1,56 @@
-#include"Data.h"
-using namespace std;
-#include <iostream>
-#include <fstream>
-#include <sstream>
+#include "Data.h"
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
+#include <filesystem>
+#include <system_error>
+using namespace std;
 
-DataFrame::DataFrame(string f) {
-    file = f;
-}
-void DataFrame::View() {
-    ifstream input(file);
-    string line;
-    while (getline(input, line)) {
-        cout << line << endl;
-    }
-    input.close();
+namespace fs = std::filesystem;
+
+static string toUpperCopy(string s) {
+    transform(s.begin(), s.end(), s.begin(),
+        [](unsigned char c) { return static_cast<char>(toupper(c)); });
+    return s;
 }
 
-bool findTable(string tableName, string file) {
-    ifstream input(file);
-   
-    string line;
-    while (getline(input, line)) {
-        if (line == tableName) {
-            return true;
-        }
-    }
-    input.close();
-    return false;
-
+static bool looksLikeTableName(const string& name) {
+    if (name.empty() || !isalpha(static_cast<unsigned char>(name[0])))
+        return false;
+    for (unsigned char ch : name)
+        if (!isalnum(ch))
+            return false;
+    return true;
 }
-void DataFrame::Add(string n){
-    ofstream input(file , ios::app);
-    input << n <<endl;
- }
 
-void DataFrame:: Remove(string n) {
-    ofstream output("temp.db",ios::app);
-    ifstream input(file);
-    string line;
-    while (getline(input,line)) {
-        if (line != n){
-            output << line << endl;
-        }
+DataFrame::DataFrame(string folder) : folder(folder) {
+}
+
+vector<string> DataFrame::names() {
+    vector<string> result;
+    error_code ec;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec))
+            continue;
+        if (toUpperCopy(it->path().extension().string()) != ".SCHEMA")
+            continue;
+        string name = it->path().stem().string();
+        if (looksLikeTableName(name))
+            result.push_back(name);
     }
-    output.close();
-    input.close();
-    remove(file.c_str());
-    rename("temp.db", file.c_str());
+    sort(result.begin(), result.end(), [](const string& a, const string& b) {
+        return toUpperCopy(a) < toUpperCopy(b);
+    });
+    return result;
+}
 
-        
+string DataFrame::lookup(const string& tableName) {
+    string wanted = toUpperCopy(tableName);
+    for (const string& name : names())
+        if (toUpperCopy(name) == wanted)
+            return name;
+    return "";
+}
+
+bool DataFrame::exists(const string& tableName) {
+    return !lookup(tableName).empty();
 }

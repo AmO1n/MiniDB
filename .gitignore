@@ -11,3 +11,13 @@ x64/
 x86/
 *.ilk
 *.pdb
+
+# Build output
+*.exe
+*.obj
+
+# Database files
+*.db
+*.schema
+*.idx
+*.tmp

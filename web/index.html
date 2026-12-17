@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MiniDB</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">▦</span>
+      <span>MiniDB</span>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-heading">
+        <span>Tables</span>
+        <button id="refresh-tables" class="icon-button" title="Reload the table list">↻</button>
+      </div>
+      <ul id="table-list" class="table-list"></ul>
+    </div>
+    <button id="new-table-button" class="button primary wide">+ New table</button>
+  </aside>
+
+  <main class="main">
+    <div id="notice" class="notice" hidden></div>
+
+    <section id="empty-state" class="empty-state">
+      <h1>Welcome to MiniDB</h1>
+      <p>Pick a table on the left, or create a new one.</p>
+    </section>
+
+    <section id="table-view" hidden>
+      <header class="table-header">
+        <div>
+          <h1 id="table-title"></h1>
+          <p id="table-summary" class="muted"></p>
+        </div>
+        <button id="delete-table-button" class="button danger">Delete table</button>
+      </header>
+
+      <div class="panel">
+        <div class="panel-title">Columns</div>
+        <div id="schema" class="schema"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          <span>Data</span>
+          <span id="row-count" class="muted"></span>
+        </div>
+        <div id="data-grid" class="grid-wrap"></div>
+        <form id="add-row-form" class="add-row">
+          <div id="add-row-fields" class="add-row-fields"></div>
+          <button type="submit" class="button primary">Add row</button>
+        </form>
+        <p class="hint">Leave a field empty to store NULL. Values can't contain spaces or commas.</p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Query</div>
+        <div class="query-box">
+          <textarea id="query-input" rows="2" spellcheck="false"
+            placeholder="SELECT * WHERE grade >= 15 ORDER BY grade DESC LIMIT 5"></textarea>
+          <button id="run-query" class="button primary">Run</button>
+        </div>
+        <div id="examples" class="examples"></div>
+        <div id="query-status" class="status" hidden></div>
+        <div id="query-grid" class="grid-wrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="new-table-dialog" class="dialog">
+    <form id="new-table-form" method="dialog">
+      <h2>New table</h2>
+      <label class="field">
+        <span>Table name</span>
+        <input id="new-table-name" autocomplete="off" placeholder="students">
+      </label>
+      <div class="columns-heading">
+        <span>Column</span><span>Type</span><span>Primary key</span><span>Not null</span><span></span>
+      </div>
+      <div id="new-table-columns"></div>
+      <button type="button" id="add-column" class="button">+ Add column</button>
+      <div id="new-table-status" class="status" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" id="cancel-new-table" class="button">Cancel</button>
+        <button type="submit" class="button primary">Create table</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

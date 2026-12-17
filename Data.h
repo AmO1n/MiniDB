@@ -1,14 +1,14 @@
+#pragma once
 #include <string>
+#include <vector>
 using namespace std;
-#include <iostream>
 
 class DataFrame {
 private:
-    string file;
+    string folder;
 public:
-    DataFrame(string f);
-    void View();
-    void Add(string n);
-    void Remove(string n);
+    DataFrame(string folder = ".");
+    vector<string> names();
+    string lookup(const string& tableName);
+    bool exists(const string& tableName);
 };
-bool findTable(string tableName, string file);

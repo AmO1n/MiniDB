@@ -1,21 +1,23 @@
 #include "Table.h"
-#include <iostream>
+#include"Index.h"
 #include <fstream>
 #include <sstream>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include<set>
+#include <climits>
+#include <limits>
 
 bool isNum(string n);
 bool isFloat(const std::string& text);
 string trim(const string& s);
-void order(vector<vector<string>>& rows, string b, Table& table, bool descending);
+bool order(vector<vector<string>>& rows, string b, Table& table, bool descending, string& error);
 size_t findOperator(const string& cond, string& op);
 bool evaluateCondition(const string& cellValue, const string& op, const string& condValue, const string& type);
 
 int Table::findColumn(string name) {
     name = trim(name);
-
     string upperName = name;
     transform(upperName.begin(), upperName.end(),
         upperName.begin(), ::toupper);
@@ -37,7 +39,8 @@ int Table::findColumn(string name) {
 bool Table::parseWhere(
     string text,
     vector<Condition>& conditions,
-    vector<string>& ops
+    vector<string>& ops,
+    string& error
 ) {
     conditions.clear();
     ops.clear();
@@ -49,8 +52,8 @@ bool Table::parseWhere(
 
     while (start < text.size()) {
 
-        size_t andPos = upper.find("AND", start);
-        size_t orPos = upper.find("OR", start);
+        size_t andPos = findKeyword(upper, "AND", start);
+        size_t orPos = findKeyword(upper, "OR", start);
 
         if (andPos == string::npos && orPos == string::npos) {
             string condition = text.substr(start);
@@ -58,7 +61,7 @@ bool Table::parseWhere(
             string op;
             size_t opPos = findOperator(condition, op);
             if (opPos == string::npos) {
-                cout << "invalid WHERE condition" << endl;
+                error = "invalid WHERE condition";
                 return false;
             }
 
@@ -70,7 +73,7 @@ bool Table::parseWhere(
 
             int index = findColumn(name);
             if (index == -1) {
-                cout << "invalid identifier in WHERE: " << name << endl;
+                error = "invalid identifier in WHERE: " + name;
                 return false;
             }
             if (op == "IS NULL" || op == "IS NOT NULL") {
@@ -82,14 +85,12 @@ bool Table::parseWhere(
                     colType.begin(), ::toupper);
 
                 if (colType == "INT" && !isNum(value)) {
-                    cout << "invalid WHERE value: " << value
-                        << " is not a valid INT" << endl;
+                    error = "invalid WHERE value: " + value + " is not a valid INT";
                     return false;
                 }
 
                 if (colType == "FLOAT" && !isFloat(value)) {
-                    cout << "invalid WHERE value: " << value
-                        << " is not a valid FLOAT" << endl;
+                    error = "invalid WHERE value: " + value + " is not a valid FLOAT";
                     return false;
                 }
 
@@ -117,7 +118,7 @@ bool Table::parseWhere(
         string op;
         size_t opPos = findOperator(condition, op);
         if (opPos == string::npos) {
-            cout << "invalid WHERE condition" << endl;
+            error = "invalid WHERE condition";
             return false;
         }
 
@@ -128,7 +129,7 @@ bool Table::parseWhere(
 
         int index = findColumn(name);
         if (index == -1) {
-            cout << "invalid identifier in WHERE: " << name << endl;
+            error = "invalid identifier in WHERE: " + name;
             return false;
         }
 
@@ -139,11 +140,11 @@ bool Table::parseWhere(
             string colType = trim(col[index].type);
             transform(colType.begin(), colType.end(), colType.begin(), ::toupper);
             if (colType == "INT" && !isNum(value)) {
-                cout << "invalid WHERE value: " << value << " is not a valid INT" << endl;
+                error = "invalid WHERE value: " + value + " is not a valid INT";
                 return false;
             }
             if (colType == "FLOAT" && !isFloat(value)) {
-                cout << "invalid WHERE value: " << value << " is not a valid FLOAT" << endl;
+                error = "invalid WHERE value: " + value + " is not a valid FLOAT";
                 return false;
             }
             conditions.push_back({ index, op, value });
@@ -193,13 +194,13 @@ size_t findOperator(const string& cond, string& op) {
     transform(upper.begin(), upper.end(),upper.begin(), ::toupper);
 
   
-    size_t isNotNull = upper.find("IS NOT NULL");
+    size_t isNotNull = findKeyword(upper, "IS NOT NULL");
     if (isNotNull != string::npos)
     {
         op = "IS NOT NULL";
         return isNotNull;
     }
-    size_t isNull = upper.find("IS NULL");
+    size_t isNull = findKeyword(upper, "IS NULL");
     if (isNull != string::npos)
     {
         op = "IS NULL";
@@ -230,19 +231,15 @@ bool evaluateCondition(const string& cellValue, const string& op, const string& 
     string t = trim(type);
     transform(t.begin(), t.end(), t.begin(), ::toupper);
 
-    if (t == "INT") {
-        int a = stoi(cellValue);
-        int b = stoi(condValue);
-        if (op == "=")  return a == b;
-        if (op == "!=") return a != b;
-        if (op == "<")  return a < b;
-        if (op == ">")  return a > b;
-        if (op == "<=") return a <= b;
-        if (op == ">=") return a >= b;
-    }
-    else if (t == "FLOAT") {
-        float a = stof(cellValue);
-        float b = stof(condValue);
+    if (t == "INT" || t == "FLOAT") {
+        double a, b;
+        try {
+            a = stod(cellValue);
+            b = stod(condValue);
+        }
+        catch (...) {
+            return false;
+        }
         if (op == "=")  return a == b;
         if (op == "!=") return a != b;
         if (op == "<")  return a < b;
@@ -280,7 +277,38 @@ bool isNum(string n) {
         }
     }
 
-    return true;
+    try {
+        long long v = stoll(n);
+        return v >= INT_MIN && v <= INT_MAX;
+    }
+    catch (...) {
+        return false;
+    }
+}
+
+size_t findKeyword(const string& upper, const string& keyword, size_t start) {
+    size_t pos = upper.find(keyword, start);
+    while (pos != string::npos) {
+        bool startsWord = pos == 0 || isspace((unsigned char)upper[pos - 1]);
+        size_t end = pos + keyword.size();
+        bool endsWord = end == upper.size() || isspace((unsigned char)upper[end]);
+        if (startsWord && endsWord)
+            return pos;
+        pos = upper.find(keyword, pos + 1);
+    }
+    return string::npos;
+}
+
+static bool hasWhitespace(const string& s) {
+    for (unsigned char c : s)
+        if (isspace(c)) return true;
+    return false;
+}
+
+static bool isNullValue(const string& s) {
+    string u = s;
+    transform(u.begin(), u.end(), u.begin(), ::toupper);
+    return u == "NULL";
 }
 
 using namespace std;
@@ -291,56 +319,78 @@ Table::Table(string file)
     loadSchema();
 }
 
-void Table::createSchema()
+vector<string> Table::refreshIndexes() {
+    vector<string> warnings;
+    for (const auto& column : col) {
+        Index idx(this, column.name);
+        if (!idx.check())
+            continue;
+        if (!idx.build() || !idx.Save()) {
+            warnings.push_back("warning: index on " + column.name +
+                " could not be rebuilt and was removed (" + idx.error() + ")");
+            idx.Drop();
+        }
+    }
+    return warnings;
+}
+
+bool Table::isValidColumnName(const string& name) {
+    if (name.empty() || !isalpha((unsigned char)name[0]))
+        return false;
+    for (unsigned char ch : name)
+        if (!isalnum(ch) && ch != '_')
+            return false;
+    string u = name;
+    transform(u.begin(), u.end(), u.begin(), ::toupper);
+    return u != "NULL" && u != "AND" && u != "OR" && u != "IS" && u != "NOT";
+}
+
+bool Table::normalizeType(string& type) {
+    string t = trim(type);
+    transform(t.begin(), t.end(), t.begin(), ::tolower);
+    if (t != "int" && t != "float" && t != "string")
+        return false;
+    type = t;
+    return true;
+}
+
+Result Table::createSchema(const vector<column>& columns)
 {
-    col.clear();
-    ofstream file(sch);
+    if (columns.empty())
+        return Result::failure("A table needs at least one column.");
 
-    cout << "Enter the data structure for the tables" << endl;
-
-    
-
-    string o;
-
-    do
-
-
-
-    {
-        column c;
-
-        cout << "name = ";
-        cin >> c.name;
-
-        cout << "type = ";
-        cin >> c.type;
-
-        string pk;
-        cout << "primary key ? = ";
-        cin >> pk;
-        c.primarykey = (pk == "yes" || pk == "YES");
-        if (c.primarykey)
-        {
-            cout << "Primary keys set automatically to NOT Null" << endl;
+    vector<column> checked;
+    bool hasPrimaryKey = false;
+    for (column c : columns) {
+        if (c.name.empty())
+            return Result::failure("Every column needs a name.");
+        if (!isValidColumnName(c.name))
+            return Result::failure("Invalid column name: " + c.name);
+        for (const column& existing : checked) {
+            string a = existing.name, b = c.name;
+            transform(a.begin(), a.end(), a.begin(), ::toupper);
+            transform(b.begin(), b.end(), b.begin(), ::toupper);
+            if (a == b)
+                return Result::failure("A column named " + c.name + " already exists");
+        }
+        if (!normalizeType(c.type))
+            return Result::failure("Unknown type: " + c.type + ". Use int, float or string.");
+        if (c.primarykey) {
+            if (hasPrimaryKey)
+                return Result::failure("Only one column can be the primary key.");
+            hasPrimaryKey = true;
             c.notNull = true;
         }
-        else {
-            string nn;
-            cout << "Not null ? = ";
-            cin >> nn;
-            c.notNull = (nn == "yes" || nn == "YES");
-        }
-        
-        
+        checked.push_back(c);
+    }
 
-        col.push_back(c);
-        cout << "Add another column ?" << endl;
-        cin >> o;
+    ofstream file(sch);
+    if (!file.is_open())
+        return Result::failure("Error: Could not create schema file.");
 
-    } while (o == "yes");
-
+    col = checked;
     for (const column& c : col)
-    
+
     {
         file << c.name << " " << c.type;
 
@@ -358,72 +408,63 @@ void Table::createSchema()
     }
 
     file.close();
+    if (!file)
+        return Result::failure("Error: Failed to write schema file.");
+
+    return Result::success();
 }
 vector<column> Table::getCol() {
     return col;
 }
-void order(vector<vector<string>>& rows, string b, Table& table, bool descending) {
+bool order(vector<vector<string>>& rows, string b, Table& table, bool descending, string& error) {
     int inde = table.findColumn(b);
 
     if (inde == -1) {
-        cout << "Invalid identifier to sort with : " << b << endl;
-        return;
+        error = "Invalid identifier to sort with : " + b;
+        return false;
     }
 
     vector<column> cp = table.getCol();
     string p = trim(cp[inde].type);
     transform(p.begin(), p.end(), p.begin(), ::toupper);
+    bool numeric = (p == "INT" || p == "FLOAT");
 
-    if (p == "INT") {
-        for (size_t ii = 0; ii < rows.size(); ii++) {
-            int min = ii;
-            for (size_t j = ii + 1; j < rows.size(); j++) {
-                if (!descending) {
-                    if (stoi(rows[j][inde]) <= stoi(rows[min][inde])) { min = j; }
-                }
-                else {
-                    if (stoi(rows[j][inde]) >= stoi(rows[min][inde])) { min = j; }
-                }
-            }
-            swap(rows[ii], rows[min]);
+    auto sortValue = [&](const vector<string>& row, double& number) {
+        if (inde >= (int)row.size() || isNullValue(row[inde]))
+            return false;
+        if (!numeric)
+            return true;
+        try {
+            number = stod(row[inde]);
+            return true;
         }
-    }
-    else if (p == "FLOAT") {
-        for (size_t ii = 0; ii < rows.size(); ii++) {
-            int min = ii;
-            for (size_t j = ii + 1; j < rows.size(); j++) {
-                if (!descending) {
-                    if (stof(rows[j][inde]) <= stof(rows[min][inde])) { min = j; }
-                }
-                else {
-                    if (stof(rows[j][inde]) >= stof(rows[min][inde])) { min = j; }
-                }
-            }
-            swap(rows[ii], rows[min]);
+        catch (...) {
+            return false;
         }
-    }
-    else {
-        for (size_t i = 0; i < rows.size(); i++) {
-            int min = i;
-            for (size_t j = i + 1; j < rows.size(); j++) {
-                if (!descending) {
-                    if (rows[j][inde] <= rows[min][inde]) { min = j; }
-                }
-                else {
-                    if (rows[j][inde] >= rows[min][inde]) { min = j; }
-                }
-            }
-            swap(rows[i], rows[min]);
-        }
-    }
+    };
+
+    stable_sort(rows.begin(), rows.end(),
+        [&](const vector<string>& a, const vector<string>& b) {
+            double na = 0, nb = 0;
+            bool hasA = sortValue(a, na);
+            bool hasB = sortValue(b, nb);
+            if (!hasA || !hasB)
+                return hasA && !hasB;
+            if (numeric)
+                return descending ? na > nb : na < nb;
+            return descending ? a[inde] > b[inde] : a[inde] < b[inde];
+        });
+    return true;
 }
 
 
 
-void Table:: insert(string rq) {
+Result Table:: insert(string rq) {
+    if (!loadSchema())
+        return Result::failure("schema file not found");
+        
     if (rq.size() <= 7) {
-        cout << "invalid insert format" << endl;
-        return;
+        return Result::failure("invalid insert format");
     }
     vector<string> data;
    
@@ -435,19 +476,20 @@ void Table:: insert(string rq) {
         data.push_back(line);
     }
     if (data.size() != col.size()) {
-        cout << "Invalid number of values" << endl;
-        return;
+        return Result::failure("Invalid number of values");
     }
     for (size_t i = 0; i < data.size(); i++) {
         data[i] = trim(data[i]);
+        if (hasWhitespace(data[i])) {
+            return Result::failure("invalid value \"" + data[i] + "\" for column " + col[i].name + ": values cannot contain spaces");
+        }
         string upperValue = data[i];
         transform(upperValue.begin(), upperValue.end(), upperValue.begin(), ::toupper);
         if (upperValue == "NULL")
         {
             if (col[i].notNull)
             {
-                cout << "NOT NULL constraint violation on column " << col[i].name << endl;
-                return;
+                return Result::failure("NOT NULL constraint violation on column " + col[i].name);
             }
 
             continue;
@@ -455,11 +497,7 @@ void Table:: insert(string rq) {
         
         if (!validateValue(data[i], col[i].type))
         {
-            cout << "invalid value " << data[i]
-            << " for coulmn " << col[i].name
-            << " (expected " << col[i].type<< ")"<< endl;
-            
-            return;
+            return Result::failure("invalid value " + data[i] + " for coulmn " + col[i].name + " (expected " + col[i].type + ")");
         }
 
     }
@@ -489,8 +527,7 @@ void Table:: insert(string rq) {
 
             if (primaryKeyIndex < (int)row.size() && row[primaryKeyIndex] == data[primaryKeyIndex])
             {
-                cout << "primary key constraint violation" << endl;
-                return;
+                return Result::failure("primary key constraint violation");
             }
 
             
@@ -508,37 +545,57 @@ void Table:: insert(string rq) {
         if (i < data.size() - 1)
             output << " ";
     }
-    cout << "row inserted successfully" << endl;
     output << endl;
     output.close();
 
+    Result result = Result::success("row inserted successfully");
+    result.warnings = refreshIndexes();
+    return result;
 }
-void Table::Select() {
+Result Table::Select() {
+    if (!loadSchema())
+        return Result::failure("schema file not found");
     ifstream input(filename);
+    vector<vector<string>> rows;
+    if (!input)
+        return Result::withRows(rows);
     string line;
     while (getline(input, line)) {
-        cout << line << endl;
+        stringstream ss(line);
+        vector<string> row;
+        string value;
+        while (ss >> value)
+            row.push_back(value);
+        rows.push_back(row);
     }
-    input.close();
+    return Result::withRows(rows);
 }
-void Table::erase(string q) {
+Result Table::erase(string q) {
+    if (!loadSchema())
+        return Result::failure("schema file not found");
     string upper = q;
     transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
 
-    size_t wherePos = upper.find("WHERE");
+    size_t wherePos = findKeyword(upper, "WHERE");
     if (wherePos == string::npos) {
-        cout << "invalid delete syntax" << endl;
-        return;
+        return Result::failure("invalid delete syntax");
     }
 
     string whereClause = q.substr(wherePos + 5);
 
     vector<Condition> conditions;
     vector<string> ops;
-    if (!parseWhere(whereClause, conditions, ops)) return;
+    string error;
+    if (!parseWhere(whereClause, conditions, ops, error))
+        return Result::failure(error);
 
+
+    string tempFile = filename + ".tmp";
     ifstream dataInput(filename);
-    ofstream temp("temp.db");
+    ofstream temp(tempFile);
+    if (!dataInput.is_open() || !temp.is_open()) {
+        return Result::failure("Error: Could not open data or temporary file.");
+    }
 
     string data;
     bool deleted = false;
@@ -562,21 +619,24 @@ void Table::erase(string q) {
     dataInput.close();
     temp.close();
 
-    if (deleted)
-        cout << "Execution Success : DELETE" << endl;
-    else
-        cout << "No rows matched" << endl;
+    if (!deleted) {
+        remove(tempFile.c_str());
+        return Result::success("No rows matched");
+    }
 
     remove(filename.c_str());
-    rename("temp.db", filename.c_str());
+    rename(tempFile.c_str(), filename.c_str());
+    Result result = Result::success("Execution Success : DELETE");
+    result.warnings = refreshIndexes();
+    return result;
 }
-void Table::Filter(string q) {
+Result Table::Filter(string q) {
     string upper = q;
     transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
-    size_t wherePos = upper.find("WHERE");
-    size_t orderPos = upper.find("ORDER BY");
-    size_t limitPos = upper.find("LIMIT");
-   
+    size_t wherePos = findKeyword(upper, "WHERE");
+    size_t orderPos = findKeyword(upper, "ORDER BY");
+    size_t limitPos = findKeyword(upper, "LIMIT");
+
     int limit = -1;
 
     if (limitPos != string::npos) {
@@ -591,15 +651,13 @@ void Table::Filter(string q) {
             limitText.pop_back();
 
         if (!isNum(limitText)) {
-            cout << "invalid LIMIT value" << endl;
-            return;
+            return Result::failure("invalid LIMIT value");
         }
 
         limit = stoi(limitText);
 
         if (limit < 0) {
-            cout << "LIMIT cannot be negative" << endl;
-            return;
+            return Result::failure("LIMIT cannot be negative");
         }
     }
     string orderColumn = "";
@@ -653,8 +711,9 @@ void Table::Filter(string q) {
 
     c = q.substr(wherePos + 5, cEnd - (wherePos + 5));
 
-    if (!parseWhere(c, conditions, ops))
-        return;
+    string error;
+    if (!parseWhere(c, conditions, ops, error))
+        return Result::failure(error);
 }
 
     size_t lkEnd = q.size();
@@ -689,33 +748,88 @@ void Table::Filter(string q) {
                     if (cu == colName) { found = i; break; }
                 }
                 if (found == -1) {
-                    cout << "invalid identifier in SELECT: " << colName << endl;
-                    return;
+                    return Result::failure("invalid identifier in SELECT: " + colName);
                 }
                 indexes.push_back(found);
             }
         }
 
+        bool useIndex = false;
+        vector<long long> matchingOffsets;
+        vector<string> warnings;
 
-        ifstream input(filename);
-        string data;
-        vector<vector<string>> rows;
-        while (getline(input, data)) {
-            vector<string> h;
-            stringstream ss(data);
-            string t;
-            while (ss >> t) h.push_back(t);
+        if (conditions.size() == 1 && ops.empty() &&
+            Index::usableOperator(conditions[0].op))
+        {
+            string columnName = col[conditions[0].columnIndex].name;
 
-            bool matches = evaluateConditions(h,conditions,ops);
+            Index idx(this, columnName);
 
-            if (matches) {
-                rows.push_back(h);
+            if (idx.check())
+            {
+                bool loaded = idx.Load();
+                if (!loaded)
+                    loaded = idx.build() && idx.Save();
+                if (loaded) {
+                    matchingOffsets = idx.find(conditions[0].value, conditions[0].op);
+                    useIndex = true;
+                }
+                else {
+                    warnings.push_back("warning: index on " + columnName +
+                        " could not be used (" + idx.error() + "), read the whole table instead");
+                }
             }
         }
-        input.close();
+
+
+        vector<vector<string>> rows;
+        if (useIndex) {
+            ifstream inp(filename, ios::binary);
+            string data;
+            for (long long offset : matchingOffsets) {
+                inp.clear();
+                inp.seekg(offset);
+                if (!getline(inp, data))
+                    continue;
+                if (!data.empty() && data.back() == '\r')
+                    data.pop_back();
+
+                vector<string> h;
+                stringstream ss(data);
+                string t;
+
+                while (ss >> t) {
+                    h.push_back(t);
+                }
+
+                if (evaluateConditions(h, conditions, ops)) {
+                    rows.push_back(h);
+                }
+            }
+        }
+        else {
+            ifstream input(filename);
+            string data;
+            
+            while (getline(input, data)) {
+                vector<string> h;
+                stringstream ss(data);
+                string t;
+                while (ss >> t) h.push_back(t);
+
+                bool matches = evaluateConditions(h, conditions, ops);
+
+                if (matches) {
+                    rows.push_back(h);
+                }
+            }
+            input.close();
+        }
 
         if (orderPos != string::npos) {
-            order(rows, orderColumn, *this,descending);
+            string error;
+            if (!order(rows, orderColumn, *this, descending, error))
+                return Result::failure(error);
         }
         size_t amount = rows.size();
 
@@ -723,24 +837,26 @@ void Table::Filter(string q) {
             amount = limit;
         }
 
+        vector<vector<string>> selected;
         for (size_t i = 0; i < amount; i++)
         {
+            vector<string> out;
             for (int sl : indexes) {
                 if (sl < (int)rows[i].size())
-                    cout << rows[i][sl] << " ";
+                    out.push_back(rows[i][sl]);
             }
-            cout << endl;
+            selected.push_back(out);
         }
 
-    
+        Result result = Result::withRows(selected);
+        result.warnings = warnings;
+        return result;
 }
-void Table::loadSchema() {
+bool Table::loadSchema() {
+    col.clear();
     ifstream input(sch);
     if (!input)
-    {
-        cout << "schema file not found" << endl;
-        return;
-    }
+        return false;
     string line;
     while (getline(input, line)) {
         column x;
@@ -780,10 +896,11 @@ void Table::loadSchema() {
     }
 
     input.close();
+    return true;
 }
 
 
-void Table::Select(string rq) {
+Result Table::Select(string rq) {
     ifstream input(filename);
     string up = rq;
     transform(up.begin(), up.end(), up.begin(), ::toupper);
@@ -810,12 +927,12 @@ void Table::Select(string rq) {
             }
         }
         if (found == -1) {
-            cout << "invalid identifier to select: " << requested << endl;
-            return;
+            return Result::failure("invalid identifier to select: " + requested);
 
         }
         ind.push_back(found);
     }
+            vector<vector<string>> rows;
             string line;
             while (getline(input, line)) {
                 vector<string> h;
@@ -825,20 +942,22 @@ void Table::Select(string rq) {
                     h.push_back(tp);
                 }
 
+                vector<string> out;
                 for (int index : ind) {
-                    if (index < h.size()){
-                
-                    cout << h.at(index) << " ";
+                    if (index < (int)h.size())
+                        out.push_back(h[index]);
                 }
-            }
-                cout << endl;
-                
+                rows.push_back(out);
             }
 
-
+            return Result::withRows(rows);
         }
 
-void Table::Update(string q) {
+Result Table::Update(string q) {
+    if (!loadSchema())
+        return Result::failure("schema file not found");
+    if (q.size() <= 7)
+        return Result::failure("invalid update syntax missing : SET");
     string t = q.substr(7);
     while (!t.empty() && isspace((unsigned char)t.front()))
         t.erase(t.begin());
@@ -846,86 +965,113 @@ void Table::Update(string q) {
     string upper = t;
     transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
 
-    size_t setPos = upper.find("SET");
-    size_t wherePos = upper.find("WHERE");
+    size_t setPos = findKeyword(upper, "SET");
+    size_t wherePos = findKeyword(upper, "WHERE");
 
     if (setPos == string::npos) {
-        cout << "invalid update syntax missing : SET" << endl;
-        return;
+        return Result::failure("invalid update syntax missing : SET");
     }
     if (wherePos == string::npos) {
-        cout << "invalid update syntax missing : WHERE" << endl;
-        return;
+        return Result::failure("invalid update syntax missing : WHERE");
     }
     if (wherePos < setPos) {
-        cout << "invalid update syntax : WHERE before SET" << endl;
-        return;
+        return Result::failure("invalid update syntax : WHERE before SET");
     }
 
     string setCol = t.substr(0, setPos);
     setCol = trim(setCol);
     if (setCol.empty()) {
-        cout << "invalid SET syntax : missing column name" << endl;
-        return;
+        return Result::failure("invalid SET syntax : missing column name");
     }
 
     int setColIdx = findColumn(setCol);
     if (setColIdx == -1) {
-        cout << "invalid identifier to update" << endl;
-        return;
+        return Result::failure("invalid identifier to update");
     }
 
     string setVal = t.substr(setPos + 3, wherePos - (setPos + 3));
     setVal = trim(setVal);
     if (setVal.empty()) {
-        cout << "invalid SET syntax : missing value" << endl;
-        return;
+        return Result::failure("invalid SET syntax : missing value");
     }
-    if (!validateValue(setVal, col[setColIdx].type)) {
-        cout << "invalid data type. Expected " << col[setColIdx].type << endl;
-        return;
+    if (hasWhitespace(setVal)) {
+        return Result::failure("invalid value \"" + setVal + "\": values cannot contain spaces");
+    }
+    const column& target = col[setColIdx];
+    bool setNull = isNullValue(setVal);
+    if (setNull) {
+        if (target.notNull) {
+            return Result::failure("NOT NULL constraint violation on column " + target.name);
+        }
+        setVal = "NULL";
+    }
+    else if (!validateValue(setVal, target.type)) {
+        return Result::failure("invalid data type. Expected " + target.type);
     }
 
     string whereClause = t.substr(wherePos + 5);
 
     vector<Condition> conditions;
     vector<string> ops;
-    if (!parseWhere(whereClause, conditions, ops)) return;
+    string error;
+    if (!parseWhere(whereClause, conditions, ops, error))
+        return Result::failure(error);
 
     ifstream input(filename);
-    ofstream temp("temp.db");
-
+    if (!input.is_open()) {
+        return Result::failure("Error: Could not open data file.");
+    }
+    vector<vector<string>> rows;
+    vector<bool> matches;
     string line;
-    bool updated = false;
     while (getline(input, line)) {
         stringstream ss(line);
         string val;
         vector<string> to;
         while (ss >> val) to.push_back(val);
+        matches.push_back(setColIdx < (int)to.size() &&
+            evaluateConditions(to, conditions, ops));
+        rows.push_back(to);
+    }
+    input.close();
 
-        if (evaluateConditions(to, conditions, ops)) {
-            to[setColIdx] = setVal;
-            updated = true;
-        }
-
-        stringstream s7;
-        for (size_t i = 0; i < to.size(); ++i) {
-            s7 << to[i];
-            if (i < to.size() - 1) s7 << " ";
-        }
-        temp << s7.str() << endl;
+    size_t matchCount = count(matches.begin(), matches.end(), true);
+    if (matchCount == 0) {
+        return Result::success("No rows matched");
     }
 
-    if (updated)
-        cout << "Execution Success : UPDATE" << endl;
-    else
-        cout << "No rows matched" << endl;
+    if (target.primarykey) {
+        if (matchCount > 1) {
+            return Result::failure("primary key constraint violation: " + to_string(matchCount) + " rows would get the same " + target.name);
+        }
+        for (size_t r = 0; r < rows.size(); r++) {
+            if (!matches[r] && setColIdx < (int)rows[r].size() &&
+                rows[r][setColIdx] == setVal) {
+                return Result::failure("primary key constraint violation");
+            }
+        }
+    }
 
-    input.close();
+    string tempFile = filename + ".tmp";
+    ofstream temp(tempFile);
+    if (!temp.is_open()) {
+        return Result::failure("Error: Could not open temporary file.");
+    }
+    for (size_t r = 0; r < rows.size(); r++) {
+        if (matches[r])
+            rows[r][setColIdx] = setVal;
+        for (size_t i = 0; i < rows[r].size(); ++i) {
+            if (i > 0) temp << " ";
+            temp << rows[r][i];
+        }
+        temp << endl;
+    }
     temp.close();
-
     remove(filename.c_str());
-    rename("temp.db", filename.c_str());
+    rename(tempFile.c_str(), filename.c_str());
+    Result result = Result::success("Execution Success : UPDATE");
+    result.warnings = refreshIndexes();
+    return result;
 }
 
 
@@ -962,13 +1108,9 @@ bool Table::validateValue(string value, string type) {
     else if(t=="STRING") {
         return true;
     }
-    else {
-        cout << "Unknown type" << endl;
-        return false;
-    }
-    
+    return false;
 }
-void Table::alter(string rq) {
+Result Table::alter(string rq) {
     stringstream ss(rq);
 
     string command;
@@ -1017,8 +1159,7 @@ void Table::alter(string rq) {
                 hasDefault = true;
             }
             else {
-                cout << "DEFAULT requires a value" << endl;
-                return;
+                return Result::failure("DEFAULT requires a value");
             }
         }
 
@@ -1029,8 +1170,7 @@ void Table::alter(string rq) {
     transform(upc.begin(), upc.end(), upc.begin(), ::toupper);
 
     if (upc != "ALTER") {
-        cout << "invalid ALTER operation" << endl;
-        return;
+        return Result::failure("invalid ALTER operation");
     }
     string fillValue;
     if (hasDefault) {
@@ -1050,17 +1190,22 @@ void Table::alter(string rq) {
         int index = findColumn(columnName);
 
         if (index == -1) {
-            cout << "Couldn't find this Column in table schema "
-                << columnName << endl;
-            return;
+            return Result::failure("Couldn't find this Column in table schema " + columnName);
         }
 
         if (col[index].primarykey) {
-            cout << "Couldn't drop this Column in table schema "<< columnName << " primary key error " << endl;
-            return;
+            return Result::failure("Couldn't drop this Column in table schema " + columnName + " primary key error ");
         }
+
+        {
+            Index idx(this, col[index].name);
+            if (idx.check())
+                idx.Drop();
+        }
+
+        string tempSchema = sch + ".tmp";
         ifstream in(sch);
-        ofstream out("temp.schema");
+        ofstream out(tempSchema);
         string m;
         int currentIndex = 0;
         while (getline(in, m)) {
@@ -1072,10 +1217,11 @@ void Table::alter(string rq) {
         out.close();
         in.close();
         remove(sch.c_str());
-        rename("temp.schema", sch.c_str());
+        rename(tempSchema.c_str(), sch.c_str());
 
+        string tempFile = filename + ".tmp";
         ifstream i(filename);
-        ofstream o("temp.db");
+        ofstream o(tempFile);
         string li;
         vector<string> va;
         while (getline(i, li)) {
@@ -1085,7 +1231,8 @@ void Table::alter(string rq) {
             while (so >> k) {
                 va.push_back(k);
             }
-            va.erase(va.begin() + index);
+            if (index < (int)va.size())
+                va.erase(va.begin() + index);
             for (size_t x = 0; x < va.size(); x++)
             {
                 if (x > 0)
@@ -1101,46 +1248,56 @@ void Table::alter(string rq) {
         o.close();
         i.close();
         remove(filename.c_str());
-        rename("temp.db", filename.c_str());
+        rename(tempFile.c_str(), filename.c_str());
         col.erase(col.begin() + index);
-        cout << "operation runs successfully" << endl;
+        return Result::success("operation runs successfully");
 
 
     }
         else if (upo == "ADD") {
-        if (newNotNull && !hasDefault) {
-            cout << "NOT NULL column requires a DEFAULT value" << endl;
-            return;
-        }
-        if (newPrimaryKey && !hasDefault) {
-            cout << "PRIMARY KEY column requires a DEFAULT value" << endl;
-            return;
-        }
-        if (hasDefault && !validateValue(defaultValue, columnType)) {
-            cout << "Invalid type for default behavior  ; expected " << columnType << endl;
-            return;
-        }
-        if (findColumn(columnName) != -1) {
-            cout << "column already exists" << endl;
-            return;
-        }
-
-        int index = findColumn(columnName);
-        
-       
         if (columnName.empty() || columnType.empty()) {
-            cout << "invalid ALTER syntax" << endl;
-            return;
+            return Result::failure("invalid ALTER syntax");
         }
         string t = columnType;
         transform(t.begin(), t.end(), t.begin(), ::toupper);
 
         if (t != "INT" && t != "FLOAT" && t != "STRING") {
-            cout << "Unknown type" << endl;
-            return;
+            return Result::failure("Unknown type");
+        }
+        if (findColumn(columnName) != -1) {
+            return Result::failure("column already exists");
+        }
+        if (newNotNull && !hasDefault) {
+            return Result::failure("NOT NULL column requires a DEFAULT value");
+        }
+        if (newPrimaryKey && !hasDefault) {
+            return Result::failure("PRIMARY KEY column requires a DEFAULT value");
+        }
+        if (hasDefault && isNullValue(defaultValue) && (newNotNull || newPrimaryKey)) {
+            return Result::failure("NOT NULL column cannot have a NULL default");
+        }
+        if (hasDefault && !isNullValue(defaultValue) &&
+            !validateValue(defaultValue, columnType)) {
+            return Result::failure("Invalid type for default behavior  ; expected " + columnType);
+        }
+        if (newPrimaryKey) {
+            for (const column& c : col) {
+                if (c.primarykey) {
+                    return Result::failure("table already has a PRIMARY KEY (" + c.name + ")");
+                }
+            }
+            ifstream check(filename);
+            string existingRow;
+            if (getline(check, existingRow)) {
+                return Result::failure("Cannot add PRIMARY KEY to a table containing existing rows");
+            }
         }
 
-
+        {
+            Index stale(this, columnName);
+            if (stale.check())
+                stale.Drop();
+        }
 
             ofstream output(sch,ios::app);
 
@@ -1154,55 +1311,28 @@ void Table::alter(string rq) {
             output << endl;
 
             output.close();
-            vector<string> existingValues;
-            if (newPrimaryKey) {
-                ifstream check(filename);
-                string existingRow;
-
-                if (getline(check, existingRow)) {
-                    cout << "Cannot add PRIMARY KEY to a table containing existing rows" << endl;
-                    return;
-                }
-
-                check.close();
-            }
+            string tempFile = filename + ".tmp";
             ifstream input(filename);
-            ofstream utput("temp.db");
+            ofstream utput(tempFile);
             string line;
-            while (getline(input, line)) {
-               
-                if (newPrimaryKey) {
-                    for (const string& value : existingValues) {
-                        if (value == fillValue) {
-                            cout << "PRIMARY KEY value would not be unique" << endl;
-                            input.close();
-                            utput.close();
-                            remove("temp.db");
-                            return;
-                        }
-                    }
-
-                    existingValues.push_back(fillValue);
-                }
+            while (getline(input,line)) {
                 utput << line << " " << fillValue << endl;
             }
             utput.close();
             input.close();
             remove(filename.c_str());
-            rename("temp.db", filename.c_str());
+            rename(tempFile.c_str(), filename.c_str());
             column c;
             c.name = columnName;
             c.type = columnType;
             c.primarykey = newPrimaryKey;
-            c.notNull = newNotNull;
+            c.notNull = newNotNull || newPrimaryKey;
             col.push_back(c);
-            cout << "operation runs successfully" << endl;
+            return Result::success("operation runs successfully");
         }
         else {
-            cout << "invalid ALTER operation" << endl;
-            return;
+            return Result::failure("invalid ALTER operation");
         }
-
  }
  string Table::getFile() {
      return filename;
